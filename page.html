@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e0f0c">
+<link rel="icon" href="data:,">
+<title>Desk</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:#0e0f0c;color:#eceee4;font:18px/1.45 -apple-system,BlinkMacSystemFont,Roboto,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%;transition:background-color .4s}
+#app{min-height:100%;height:100%;display:flex;flex-direction:column;padding:24px;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))}
+header,footer{display:flex;justify-content:space-between;color:#9da08f;font-size:15px;font-variant-numeric:tabular-nums}
+header span,footer span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header span+span,footer span+span{margin-left:16px;flex-shrink:0}
+main{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px 0;min-height:0}
+h1{font-size:64px;font-size:clamp(48px,15vmin,132px);line-height:1;font-weight:650;letter-spacing:-.04em}
+#step{margin-top:16px;font-size:20px;font-size:clamp(19px,4.6vmin,34px);line-height:1.3;overflow-wrap:anywhere;word-break:break-word;max-width:34em}
+#steps{list-style:none;padding:0;margin-top:20px;color:#83867a;font-size:16px}
+#steps li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 0}
+#bar{height:4px;background:#2a2c25;margin-bottom:12px;border-radius:2px;overflow:hidden}
+#bar i{display:block;height:100%;width:100%;background:#c9f25e;transform:scaleX(0);transform-origin:0 50%;transition:transform .5s}
+.working h1{color:#c9f25e}
+.stopped h1{color:#ff8f70}
+.ask{background:#c9f25e}
+#view{flex:1;display:flex;flex-direction:column;min-height:0}
+.ask #view{display:none}
+#ask{display:none;flex:1;flex-direction:column;color:#12140b;min-height:0}
+.ask #ask{display:flex}
+#ask h2{font-size:34px;font-size:clamp(30px,8vmin,60px);line-height:1.05;letter-spacing:-.03em;font-weight:650}
+#about{margin-top:8px;overflow-wrap:anywhere;word-break:break-word}
+#detail{flex:1 1 120px;overflow:auto;-webkit-overflow-scrolling:touch;margin:16px 0;padding:16px;background:#12140b;color:#eceee4;border-radius:12px;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+#buttons{display:flex}
+button{flex:1;min-height:64px;border:0;border-radius:12px;font-family:inherit;font-size:20px;font-weight:600;cursor:pointer;touch-action:manipulation}
+button+button{margin-left:12px}
+button:active{transform:scale(.98)}
+button:focus-visible{outline:3px solid #12140b;outline-offset:3px}
+button:disabled{opacity:.5}
+#allow{background:#12140b;color:#c9f25e}
+#deny{background:#fff;color:#12140b}
+#computer{flex:none;background:none;color:#12140b;min-height:48px;margin-top:8px;font-size:16px;font-weight:500;text-decoration:underline}
+#lost{display:none;color:#ff8f70}
+.lost #lost{display:inline}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(orientation:landscape) and (max-height:430px){#app{padding-top:14px;padding-bottom:14px}main{padding:8px 0}#steps{display:none}#detail{margin:10px 0}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <header><span id="project"></span><span><span id="lost" role="status">Reconnecting </span><span id="time"></span></span></header>
+    <main><h1 id="state" aria-live="polite">Ready</h1><p id="step"></p><ul id="steps"></ul></main>
+    <div id="bar"><i id="fill"></i></div>
+    <footer><span id="model"></span><span id="tokens"></span></footer>
+  </div>
+  <section id="ask" aria-live="assertive">
+    <h2 id="tool"></h2>
+    <p id="about"></p>
+    <pre id="detail" tabindex="0"></pre>
+    <div id="buttons"><button id="deny">Deny</button><button id="allow">Allow once</button></div>
+    <button id="computer">Answer on the computer</button>
+  </section>
+</div>
+<script>
+(function () {
+  'use strict';
+  var WORDS = { idle: 'Ready', working: 'Working', done: 'Done', stopped: 'Stopped' };
+  function $(id) { return document.getElementById(id); }
+  var body = document.body, shown = null, since = 0, state = 'idle', askId = 0;
+  function text(id, value) { if ($(id).textContent !== value) $(id).textContent = value; }
+  function count(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); }
+  function clock() {
+    var seconds = Math.floor((state === 'working' ? Date.now() - since : shown || 0) / 1000), minutes = Math.floor(seconds / 60);
+    text('time', seconds > 0 ? minutes + ':' + ('0' + seconds % 60).slice(-2) : '');
+  }
+  function show(view) {
+    state = view.state || 'idle';
+    shown = view.elapsedMs || 0; since = Date.now() - shown;
+    body.className = state + (view.ask ? ' ask' : '');
+    text('project', view.project || '');
+    text('state', WORDS[state] || '');
+    text('step', state === 'working' ? view.step || '' : view.reply || 'Waiting for your next message.');
+    $('steps').textContent = '';
+    (state === 'working' ? view.steps || [] : []).forEach(function (step) {
+      var row = document.createElement('li'); row.textContent = step; $('steps').appendChild(row);
+    });
+    $('fill').style.transform = 'scaleX(' + Math.min(1, (view.context || 0) / 100) + ')';
+    text('model', view.model || '');
+    text('tokens', (view.context === null || view.context === undefined ? '' : Math.round(view.context) + '% context') + (view.tokens ? '  ·  ' + count(view.tokens) + ' tokens' : ''));
+    document.title = view.ask ? 'Needs you' : (WORDS[state] || 'Desk') + ' · ' + (view.project || 'Desk');
+    clock();
+    if (!view.ask) { askId = 0; return; }
+    if (view.ask.id === askId) return;
+    askId = view.ask.id;
+    text('tool', 'Allow ' + view.ask.tool + '?');
+    text('about', view.ask.canAllow ? view.ask.about : (view.ask.about + ' This one can only be allowed on the computer.').trim());
+    text('detail', view.ask.detail); $('detail').scrollTop = 0;
+    $('allow').style.display = view.ask.canAllow ? '' : 'none';
+    // A tap meant for the last request must not answer this one.
+    setButtons(true); setTimeout(function () { setButtons(false); }, 600);
+    if (navigator.vibrate) try { navigator.vibrate([120, 80, 120]); } catch (err) { /* Only after a first tap. */ }
+  }
+  function setButtons(isOff) { ['allow', 'deny', 'computer'].forEach(function (id) { $(id).disabled = isOff; }); }
+  ['allow', 'deny', 'computer'].forEach(function (answer) {
+    $(answer).onclick = function () {
+      var request = new XMLHttpRequest();
+      setButtons(true);
+      request.open('POST', 'answer/' + askId + '/' + answer);
+      request.onerror = function () { setButtons(false); };
+      request.send();
+    };
+  });
+  setInterval(clock, 1000);
+  (function listen() {
+    var events = new EventSource('events');
+    events.onopen = function () { body.classList.remove('lost'); };
+    events.onmessage = function (event) { show(JSON.parse(event.data)); };
+    events.onerror = function () { body.className = state + ' lost'; askId = 0; events.close(); setTimeout(listen, 3000); };
+  }());
+}());
+</script>
+</body>
+</html>
